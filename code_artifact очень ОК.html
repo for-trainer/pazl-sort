@@ -1,0 +1,1806 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Пазл-Сортировщик — Образовательный тренажёр</title>
+  <!-- Подключение Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Подключение шрифта Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  
+  <style>
+    /* Базовые настройки шрифта и плавности */
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      overflow-x: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Анимация шестерёнки при наведении */
+    .gear-btn:hover .gear-icon {
+      transform: rotate(90deg);
+    }
+    .gear-icon {
+      transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    /* 3D-перспектива и стили переворота карточек */
+    .puzzle-card-wrapper {
+      perspective: 1200px;
+      user-select: none;
+      touch-action: none; /* Предотвращаем скролл при перетаскивании на тач-устройствах */
+      position: relative;
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .puzzle-card-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transition: transform 0.6s cubic-bezier(0.23, 1, 0.32, 1);
+      transform-style: preserve-3d;
+      cursor: grab;
+    }
+
+    .puzzle-card-inner:active {
+      cursor: grabbing;
+    }
+
+    /* Класс для перевёрнутой карточки */
+    .puzzle-card-wrapper.is-flipped .puzzle-card-inner {
+      transform: rotateY(180deg);
+    }
+
+    /* Общие стили лицевой и обратной стороны */
+    .card-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      overflow: hidden;
+      transition: border-radius 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+    }
+
+    /* Лицевая сторона (текст) */
+    .card-front {
+      background-color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      text-align: center;
+      z-index: 2;
+    }
+
+    /* Обратная сторона (фрагмент пазла) */
+    .card-back {
+      transform: rotateY(180deg);
+      background-color: #e2e8f0;
+      background-repeat: no-repeat;
+      z-index: 1;
+    }
+
+    /* Режим с отступами (gap: 12px) */
+    .mode-gapped .card-front {
+      border: 2px solid #e2e8f0;
+      box-shadow: 0 4px 6px -1px rgba(15, 23, 42, 0.05), 0 2px 4px -2px rgba(15, 23, 42, 0.05);
+    }
+    .mode-gapped .puzzle-card-wrapper:hover .card-front {
+      border-color: #cbd5e1;
+      box-shadow: 0 10px 15px -3px rgba(15, 23, 42, 0.08);
+    }
+    .mode-gapped .card-back {
+      box-shadow: 0 4px 6px -1px rgba(15, 23, 42, 0.1);
+    }
+
+    /* Режим «Бесшовный пазл» (gap: 0px) */
+    .mode-seamless .card-front {
+      /* Тонкая внутренняя тень для визуального разделения карточек на лицевой стороне */
+      box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.45), inset 0 2px 6px rgba(15, 23, 42, 0.04);
+      border: none;
+    }
+    .mode-seamless .puzzle-card-wrapper:hover .card-front {
+      box-shadow: inset 0 0 0 2px rgba(99, 102, 241, 0.5);
+    }
+    .mode-seamless .card-back {
+      /* На обратной стороне карточки стыкуются в монолитное фото без теней и рамок */
+      box-shadow: none;
+      border: none;
+    }
+
+    /* Подсветка при проверке порядка */
+    .status-correct .card-front {
+      border-color: #10b981 !important;
+      background-color: #ecfdf5 !important;
+      box-shadow: inset 0 0 0 2px #10b981 !important;
+    }
+    .status-correct .card-back {
+      box-shadow: inset 0 0 0 3px #10b981 !important;
+    }
+
+    .status-wrong .card-front {
+      border-color: #ef4444 !important;
+      background-color: #fef2f2 !important;
+      box-shadow: inset 0 0 0 2px #ef4444 !important;
+    }
+    .status-wrong .card-back {
+      box-shadow: inset 0 0 0 3px #ef4444 !important;
+    }
+
+    /* Стили для Drag & Drop */
+    .is-dragging {
+      opacity: 0.35;
+      transform: scale(0.97);
+    }
+    .drag-over-target .card-front,
+    .drag-over-target .card-back {
+      outline: 3px dashed #6366f1;
+      outline-offset: -4px;
+    }
+
+    /* Плавающий клон при Touch-перетаскивании */
+    .touch-drag-ghost {
+      position: fixed;
+      pointer-events: none;
+      z-index: 9999;
+      opacity: 0.92;
+      transform: scale(1.04) rotate(1.5deg);
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.15);
+      transition: none !important;
+    }
+
+    /* Стилизация скроллбара в модальном окне */
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 8px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 8px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- Кнопка настроек (шестерёнка) в правом верхнем углу -->
+  <button id="openSettingsBtn" title="Настройки и конструктор задания" aria-label="Открыть конструктор задания"
+    class="gear-btn fixed top-4 right-4 sm:top-6 sm:right-6 z-40 p-3 bg-white/90 backdrop-blur-md border border-slate-200/80 rounded-2xl shadow-sm hover:shadow-md hover:border-indigo-300 text-slate-600 hover:text-indigo-600 transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500">
+    <svg class="gear-icon w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3"></circle>
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+    </svg>
+  </button>
+
+  <!-- Основной минималистичный игровой экран -->
+  <main class="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-8 pt-6 sm:pt-10 pb-10 flex flex-col items-center">
+    
+    <!-- Заголовок / Формулировка задания -->
+    <header class="w-full max-w-3xl text-center mb-6 pr-10 sm:pr-0">
+      <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-600 text-xs font-semibold tracking-wide uppercase mb-2">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+        </svg>
+        <span>Пазл-Сортировщик</span>
+      </div>
+      <h1 id="taskTitleDisplay" class="text-xl sm:text-2xl md:text-3xl font-bold text-slate-800 leading-snug">
+        Восстановите правильную последовательность шагов
+      </h1>
+      <p class="text-xs sm:text-sm text-slate-500 mt-1.5">
+        Перетаскивайте карточки, чтобы поменять их местами. Нажмите на карточку, чтобы перевернуть её.
+      </p>
+    </header>
+
+    <!-- Компактная панель управления над полем -->
+    <div class="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 mb-5 w-full">
+      <button id="shuffleBtn" type="button"
+        class="inline-flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 font-medium text-sm rounded-xl border border-slate-200 shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="16 3 21 3 21 8"></polyline>
+          <line x1="4" y1="20" x2="21" y2="3"></line>
+          <polyline points="21 16 21 21 16 21"></polyline>
+          <line x1="15" y1="15" x2="21" y2="21"></line>
+          <line x1="4" y1="4" x2="9" y2="9"></line>
+        </svg>
+        <span>Перемешать</span>
+      </button>
+
+      <button id="flipAllBtn" type="button"
+        class="inline-flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 font-medium text-sm rounded-xl border border-slate-200 shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        <svg class="w-4 h-4 text-indigo-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+          <path d="M3 3v5h5"></path>
+          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+          <path d="M16 21h5v-5"></path>
+        </svg>
+        <span id="flipAllBtnText">Перевернуть все</span>
+      </button>
+
+      <button id="checkOrderBtn" type="button"
+        class="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-semibold text-sm rounded-xl shadow-sm hover:shadow transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+        <span>Проверить порядок</span>
+      </button>
+    </div>
+
+    <!-- Информативный баннер результата (вместо alert) -->
+    <div id="resultBanner" class="hidden w-full max-w-2xl mb-5 px-4 py-3 rounded-2xl border text-sm font-medium flex items-center justify-between gap-3 transition-all duration-300 shadow-sm">
+      <div class="flex items-center gap-2.5">
+        <span id="resultBannerIcon" class="flex-shrink-0"></span>
+        <span id="resultBannerText"></span>
+      </div>
+      <button id="closeBannerBtn" type="button" class="p-1 rounded-lg opacity-60 hover:opacity-100 transition-opacity" aria-label="Закрыть уведомление">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Контейнер игрового поля -->
+    <div class="w-full flex justify-center items-center flex-1">
+      <div id="puzzleBoard" class="w-full transition-all duration-300 mx-auto">
+        <!-- Карточки генерируются динамически через JS -->
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Модальное окно конструктора и настроек -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-sm transition-opacity">
+    <div id="settingsModalDialog" class="bg-white w-full max-w-4xl max-h-[92vh] rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden transform transition-all">
+      
+      <!-- Шапка модального окна -->
+      <div class="px-5 sm:px-7 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 20h9"></path>
+              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+            </svg>
+          </div>
+          <div>
+            <h2 class="text-lg font-bold text-slate-800">Конструктор и настройки задания</h2>
+            <p class="text-xs text-slate-500">Настройте сетку, содержание карточек, фоновое изображение и сохранение</p>
+          </div>
+        </div>
+        <button id="closeModalXBtn" type="button" class="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 rounded-xl transition-colors" aria-label="Закрыть">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Прокручиваемое тело модального окна -->
+      <div class="p-5 sm:p-7 overflow-y-auto custom-scrollbar space-y-6 flex-1">
+        
+        <!-- Всплывающее уведомление внутри модального окна -->
+        <div id="modalToast" class="hidden px-4 py-2.5 rounded-xl text-xs font-medium border flex items-center justify-between">
+          <span id="modalToastText"></span>
+        </div>
+
+        <!-- Секция 3: Библиотека заданий (LocalStorage) и Обмен JSON -->
+        <section class="bg-slate-50 p-4 sm:p-5 rounded-2xl border border-slate-200/80 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <svg class="w-4 h-4 text-indigo-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                <polyline points="7 3 7 8 15 8"></polyline>
+              </svg>
+              <span>Библиотека заданий и обмен файлами</span>
+            </h3>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="exportJsonBtn" type="button"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-xl border border-slate-300 shadow-xs transition-colors">
+                <svg class="w-3.5 h-3.5 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span>Экспорт JSON</span>
+              </button>
+              <label class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-xl border border-slate-300 shadow-xs transition-colors cursor-pointer">
+                <svg class="w-3.5 h-3.5 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+                <span>Импорт JSON</span>
+                <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden">
+              </label>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+            <div class="sm:col-span-6">
+              <select id="savedTasksSelect" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="">— Сохранённые в браузере задания —</option>
+              </select>
+            </div>
+            <div class="sm:col-span-6 flex flex-wrap items-center gap-2">
+              <button id="saveTaskLocalBtn" type="button"
+                class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl transition-colors">
+                <span>Сохранить текущее</span>
+              </button>
+              <button id="loadTaskLocalBtn" type="button"
+                class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl transition-colors">
+                <span>Загрузить</span>
+              </button>
+              <button id="deleteTaskLocalBtn" type="button" title="Удалить выбранное из памяти браузера"
+                class="inline-flex items-center justify-center p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-semibold rounded-xl transition-colors">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Баннер предложения сохранить импортированное задание -->
+          <div id="importPromptBanner" class="hidden p-3 bg-indigo-50 border border-indigo-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-900">
+            <span>Задание успешно импортировано из файла! Сохранить его в библиотеку браузера?</span>
+            <div class="flex items-center gap-2">
+              <button id="confirmSaveImportedBtn" type="button" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg">Сохранить</button>
+              <button id="dismissImportPromptBtn" type="button" class="px-2.5 py-1.5 bg-white hover:bg-indigo-100 text-indigo-700 font-medium rounded-lg border border-indigo-200">Не сейчас</button>
+            </div>
+          </div>
+
+          <!-- Копирование JS-кода для вшивания в EMBEDDED_PUZZLES -->
+          <div class="pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+            <p class="text-[11px] text-slate-500 max-w-md leading-snug">
+              Для публикации на <strong>Netlify</strong> или <strong>Google Сайтах</strong> вшейте задание в блок <code class="px-1 py-0.5 bg-slate-200/70 rounded text-slate-700">EMBEDDED_PUZZLES</code> внутри HTML-файла.
+            </p>
+            <button id="copyEmbeddedCodeBtn" type="button"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors">
+              <svg class="w-3.5 h-3.5 text-indigo-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span>Скопировать код для вшивания в HTML</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Секция 1: Параметры поля и внешнего вида -->
+        <section class="space-y-4">
+          <h3 class="text-sm font-bold text-slate-800 border-b border-slate-100 pb-2">1. Параметры сетки и внешнего вида</h3>
+          
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- Количество карточек -->
+            <div class="bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200/70">
+              <label for="cardCountRange" class="flex items-center justify-between text-xs font-semibold text-slate-700 mb-2">
+                <span>Количество карточек:</span>
+                <span id="cardCountValue" class="px-2 py-0.5 bg-indigo-100 text-indigo-700 rounded-md font-bold">4</span>
+              </label>
+              <input id="cardCountRange" type="range" min="2" max="9" value="4"
+                class="w-full accent-indigo-600 cursor-pointer">
+              <div class="flex justify-between text-[10px] text-slate-400 mt-1">
+                <span>2</span><span>5</span><span>9</span>
+              </div>
+            </div>
+
+            <!-- Выбор сетки раскладки -->
+            <div class="bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200/70">
+              <label for="gridLayoutSelect" class="block text-xs font-semibold text-slate-700 mb-2">
+                Сетка раскладки:
+              </label>
+              <select id="gridLayoutSelect" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="2x2">Сетка 2 × 2</option>
+                <option value="3x2">Сетка 3 × 2</option>
+                <option value="3x3">Сетка 3 × 3</option>
+                <option value="row">Горизонтальный ряд</option>
+                <option value="col">Вертикальный список</option>
+              </select>
+            </div>
+
+            <!-- Форма углов -->
+            <div class="bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200/70">
+              <span class="block text-xs font-semibold text-slate-700 mb-2">Форма углов:</span>
+              <div class="grid grid-cols-2 gap-1.5 bg-slate-200/70 p-1 rounded-xl">
+                <button type="button" data-corner="rounded" class="corner-toggle-btn py-1.5 px-2 text-xs font-semibold rounded-lg bg-white text-indigo-600 shadow-xs transition-all">
+                  Скруглённые
+                </button>
+                <button type="button" data-corner="sharp" class="corner-toggle-btn py-1.5 px-2 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all">
+                  Прямые
+                </button>
+              </div>
+            </div>
+
+            <!-- Стыковка карточек -->
+            <div class="bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200/70">
+              <span class="block text-xs font-semibold text-slate-700 mb-2">Стыковка карточек:</span>
+              <div class="grid grid-cols-2 gap-1.5 bg-slate-200/70 p-1 rounded-xl">
+                <button type="button" data-gap="gapped" class="gap-toggle-btn py-1.5 px-2 text-xs font-semibold rounded-lg bg-white text-indigo-600 shadow-xs transition-all">
+                  С отступами
+                </button>
+                <button type="button" data-gap="seamless" class="gap-toggle-btn py-1.5 px-2 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all">
+                  Бесшовный
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Секция 2: Редактор контента и фоновой картинки -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          
+          <!-- Левая колонка: Заголовок и шаги -->
+          <div class="lg:col-span-7 space-y-4">
+            <h3 class="text-sm font-bold text-slate-800 border-b border-slate-100 pb-2">2. Содержание задания (в правильном порядке)</h3>
+            
+            <div>
+              <label for="taskTitleInput" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                Формулировка задания / Заголовок:
+              </label>
+              <input id="taskTitleInput" type="text" placeholder="Например: Расположите этапы в хронологическом порядке"
+                class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-semibold text-slate-700">Текст карточек (от 1-го шага к последнему):</span>
+                <button id="clearStepsBtn" type="button" class="text-xs text-slate-400 hover:text-rose-600 transition-colors">
+                  Очистить тексты
+                </button>
+              </div>
+              <div id="stepsInputsContainer" class="space-y-2.5">
+                <!-- Поля шагов генерируются динамически -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Правая колонка: Фоновая иллюстрация и предпросмотр разреза -->
+          <div class="lg:col-span-5 space-y-4">
+            <h3 class="text-sm font-bold text-slate-800 border-b border-slate-100 pb-2">3. Фоновая иллюстрация пазла</h3>
+            
+            <div class="flex flex-wrap gap-2">
+              <label class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold rounded-xl border border-indigo-200 cursor-pointer transition-colors">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                  <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                  <polyline points="21 15 16 10 5 21"></polyline>
+                </svg>
+                <span>Загрузить с ПК</span>
+                <input id="bgImageFileInput" type="file" accept="image/*" class="hidden">
+              </label>
+
+              <button id="useDefaultSvgBtn" type="button"
+                class="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 transition-colors">
+                <span>SVG-заглушка</span>
+              </button>
+            </div>
+
+            <!-- Предпросмотр изображения с линиями разреза сетки -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-[11px] text-slate-500">
+                <span>Предпросмотр разреза на фрагменты:</span>
+                <span id="gridPreviewBadge" class="font-semibold text-indigo-600">2 × 2</span>
+              </div>
+              <div class="w-full flex justify-center bg-slate-100/80 p-2 rounded-2xl border border-slate-200/80">
+                <div id="previewImageWrapper" class="relative w-full max-h-64 rounded-xl overflow-hidden border border-slate-300 bg-slate-200 shadow-inner mx-auto" style="aspect-ratio: 4 / 3;">
+                  <img id="previewBgImage" src="" alt="Предпросмотр фона" class="w-full h-full object-fill block">
+                  <!-- Сетка разреза поверх картинки -->
+                  <div id="previewGridOverlay" class="absolute inset-0 grid pointer-events-none"></div>
+                </div>
+              </div>
+              <div class="flex items-center justify-between text-[11px] text-slate-500 px-0.5">
+                <span>Оптимизированный размер:</span>
+                <span id="imageStatsBadge" class="font-medium text-slate-700">SVG-вектор (800×600 px)</span>
+              </div>
+              <p class="text-[11px] text-slate-400 leading-relaxed">
+                Пропорции поля автоматически подстраиваются под исходное фото, чтобы фрагменты не растягивались.
+              </p>
+            </div>
+          </div>
+
+        </section>
+      </div>
+
+      <!-- Футер модального окна -->
+      <div class="px-5 sm:px-7 py-4 border-t border-slate-100 bg-slate-50/80 flex items-center justify-end gap-3">
+        <button id="applyAndCloseBtn" type="button"
+          class="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-semibold text-sm rounded-xl shadow-sm hover:shadow transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1">
+          Применить и закрыть
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Генерация нейтральной встроенной SVG-заглушки с геометрическим паттерном
+     * и мягким градиентом (кодируется в Data URL для корректной работы background-image)
+     */
+    function createNeutralSvgDataUrl() {
+      const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+          <defs>
+            <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#e0e7ff"/>
+              <stop offset="50%" stop-color="#f0fdf4"/>
+              <stop offset="100%" stop-color="#fef3c7"/>
+            </linearGradient>
+            <pattern id="gridPat" width="40" height="40" patternUnits="userSpaceOnUse">
+              <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#94a3b8" stroke-width="0.6" stroke-opacity="0.25"/>
+            </pattern>
+          </defs>
+          <rect width="800" height="600" fill="url(#bgGrad)"/>
+          <rect width="800" height="600" fill="url(#gridPat)"/>
+          <circle cx="180" cy="160" r="95" fill="#818cf8" fill-opacity="0.22"/>
+          <circle cx="620" cy="430" r="130" fill="#34d399" fill-opacity="0.22"/>
+          <polygon points="400,120 530,360 270,360" fill="#fbbf24" fill-opacity="0.22"/>
+          <rect x="310" y="250" width="180" height="100" rx="20" fill="#ffffff" fill-opacity="0.75" stroke="#cbd5e1" stroke-width="2"/>
+          <text x="400" y="295" font-family="Inter, sans-serif" font-size="18" font-weight="700" fill="#334155" text-anchor="middle">ПАЗЛ СОБРАН!</text>
+          <text x="400" y="322" font-family="Inter, sans-serif" font-size="13" fill="#64748b" text-anchor="middle">Загрузите свою картинку в настройках</text>
+        </svg>
+      `.trim();
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
+    const DEFAULT_SVG_BG = createNeutralSvgDataUrl();
+    const STORAGE_KEY = 'puzzle_sorter_library_v1';
+
+    /* ==========================================================================
+       БЛОК ВШИТЫХ В КОД ЗАДАНИЙ (EMBEDDED_PUZZLES)
+       --------------------------------------------------------------------------
+       Инструкция для преподавателя:
+       1. Создайте задание в конструкторе и загрузите нужную картинку.
+       2. Нажмите «Скопировать код для вшивания в HTML».
+       3. Вставьте скопированный объект внутрь массива EMBEDDED_PUZZLES ниже
+          (через запятую, если заданий несколько).
+       После публикации HTML-файла на Netlify или Google Сайтах эти задания
+       сразу появятся у всех учеников в списке «Библиотека заданий» (а первое
+       вшитое задание автоматически загрузится при открытии страницы).
+       ========================================================================== */
+    const EMBEDDED_PUZZLES = [
+      // Пример: вставьте сюда скопированный объект задания, например:
+      // {
+      //   id: "embedded_1",
+      //   title: "Название задания",
+      //   count: 4,
+      //   layout: "col",
+      //   corners: "rounded",
+      //   gapMode: "seamless",
+      //   naturalWidth: 800,
+      //   naturalHeight: 1200,
+      //   steps: ["Шаг 1", "Шаг 2", "Шаг 3", "Шаг 4"],
+      //   bgImage: "data:image/jpeg;base64,..."
+      // }
+    ];
+
+    /**
+     * Состояние приложения
+     */
+    const state = {
+      title: 'Восстановите правильную последовательность шагов',
+      count: 4,
+      layout: '2x2', // '2x2' | '3x2' | '3x3' | 'row' | 'col'
+      corners: 'rounded', // 'rounded' (14px) | 'sharp' (0px)
+      gapMode: 'gapped', // 'gapped' (12px) | 'seamless' (0px)
+      steps: [
+        'Шаг 1 — введите текст в настройках',
+        'Шаг 2 — введите текст в настройках',
+        'Шаг 3 — введите текст в настройках',
+        'Шаг 4 — введите текст в настройках'
+      ],
+      bgImage: DEFAULT_SVG_BG,
+      naturalWidth: 800,
+      naturalHeight: 600,
+      // Текущий порядок карточек на поле: массив объектов { correctIndex, text, isFlipped, status }
+      cards: [],
+      allFlipped: false,
+      lastImportedTask: null
+    };
+
+    /**
+     * Вычисление размеров сетки (колонки и строки) на основе выбранного режима и числа карточек
+     */
+    function getGridDimensions(layout, count) {
+      let cols = 2;
+      let rows = 2;
+
+      switch (layout) {
+        case '2x2':
+          cols = 2;
+          rows = Math.ceil(count / 2);
+          break;
+        case '3x2':
+          cols = 3;
+          rows = Math.max(2, Math.ceil(count / 3));
+          break;
+        case '3x3':
+          cols = 3;
+          rows = Math.max(3, Math.ceil(count / 3));
+          break;
+        case 'row':
+          cols = count;
+          rows = 1;
+          break;
+        case 'col':
+          cols = 1;
+          rows = count;
+          break;
+        default:
+          cols = 2;
+          rows = Math.ceil(count / 2);
+      }
+      return { cols, rows };
+    }
+
+    /**
+     * Считывание реальных размеров (naturalWidth, naturalHeight) из Data URL
+     */
+    function detectImageDimensions(dataUrl) {
+      return new Promise((resolve) => {
+        if (!dataUrl || dataUrl === DEFAULT_SVG_BG) {
+          resolve({ width: 800, height: 600 });
+          return;
+        }
+        const img = new Image();
+        img.onload = () => {
+          resolve({
+            width: img.naturalWidth || 800,
+            height: img.naturalHeight || 600
+          });
+        };
+        img.onerror = () => resolve({ width: 800, height: 600 });
+        img.src = dataUrl;
+      });
+    }
+
+    /**
+     * Автоматическое сжатие и оптимизация загружаемого изображения через скрытый Canvas
+     * - Ограничивает максимальную сторону до 1400 px
+     * - Сохраняет прозрачность (PNG) при её наличии или сжимает в JPEG (качество 0.82)
+     */
+    function optimizeUploadedImage(file, maxDimension = 1400, quality = 0.82) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Не удалось прочитать файл изображения.'));
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Файл не является корректным изображением.'));
+          img.onload = () => {
+            let targetWidth = img.naturalWidth || 800;
+            let targetHeight = img.naturalHeight || 600;
+
+            // Пропорциональное масштабирование, если одна из сторон больше maxDimension
+            if (targetWidth > maxDimension || targetHeight > maxDimension) {
+              if (targetWidth >= targetHeight) {
+                targetHeight = Math.round((targetHeight * maxDimension) / targetWidth);
+                targetWidth = maxDimension;
+              } else {
+                targetWidth = Math.round((targetWidth * maxDimension) / targetHeight);
+                targetHeight = maxDimension;
+              }
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = targetWidth;
+            canvas.height = targetHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+            // Проверяем наличие альфа-канала для PNG/WebP/GIF, чтобы сохранить прозрачность
+            let hasAlpha = false;
+            if (file.type === 'image/png' || file.type === 'image/webp' || file.type === 'image/gif') {
+              try {
+                const sampleW = Math.min(targetWidth, 250);
+                const sampleH = Math.min(targetHeight, 250);
+                const sampleCanvas = document.createElement('canvas');
+                sampleCanvas.width = sampleW;
+                sampleCanvas.height = sampleH;
+                const sCtx = sampleCanvas.getContext('2d');
+                sCtx.drawImage(canvas, 0, 0, sampleW, sampleH);
+                const pixels = sCtx.getImageData(0, 0, sampleW, sampleH).data;
+                for (let i = 3; i < pixels.length; i += 16) {
+                  if (pixels[i] < 250) {
+                    hasAlpha = true;
+                    break;
+                  }
+                }
+              } catch (e) {
+                hasAlpha = false;
+              }
+            }
+
+            const outputMime = hasAlpha ? 'image/png' : 'image/jpeg';
+            const optimizedDataUrl = hasAlpha
+              ? canvas.toDataURL('image/png')
+              : canvas.toDataURL('image/jpeg', quality);
+
+            const approxBytes = Math.round((optimizedDataUrl.length * 3) / 4);
+
+            resolve({
+              dataUrl: optimizedDataUrl,
+              width: targetWidth,
+              height: targetHeight,
+              sizeKB: Math.max(1, Math.round(approxBytes / 1024)),
+              format: hasAlpha ? 'PNG' : 'JPEG'
+            });
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    /**
+     * Алгоритм перемешивания Фишера-Йетса (гарантирует, что порядок изменится, если карточек > 1)
+     */
+    function shuffleArray(array) {
+      const arr = [...array];
+      if (arr.length <= 1) return arr;
+
+      let isSame = true;
+      let attempts = 0;
+      while (isSame && attempts < 10) {
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+        isSame = arr.every((item, idx) => item.correctIndex === idx);
+        attempts++;
+      }
+      return arr;
+    }
+
+    /**
+     * Отрисовка игрового поля и карточек с точным сохранением пропорций исходной картинки
+     */
+    function renderBoard() {
+      const board = document.getElementById('puzzleBoard');
+      const titleEl = document.getElementById('taskTitleDisplay');
+      
+      titleEl.textContent = state.title.trim() || 'Восстановите правильную последовательность шагов';
+
+      const { cols, rows } = getGridDimensions(state.layout, state.count);
+      const natW = state.naturalWidth || 800;
+      const natH = state.naturalHeight || 600;
+      const imgAspect = natW / natH;
+
+      // Настройка CSS Grid для игрового поля: задаём и колонки, и строки равной доли,
+      // чтобы контейнер с aspect-ratio точно делился на фрагменты исходного изображения
+      board.style.display = 'grid';
+      board.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+      board.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+      board.style.gap = state.gapMode === 'seamless' ? '0px' : '12px';
+
+      // Вычисляем пропорции всего игрового поля на основе реальных размеров картинки
+      board.style.aspectRatio = `${natW} / ${natH}`;
+
+      // Адаптивная ширина контейнера в зависимости от ориентации картинки и сетки
+      // Чтобы вертикальные картинки не становились слишком высокими и не выходили за экран
+      let maxWidthClass = 'max-w-3xl';
+      if (imgAspect < 0.75) {
+        maxWidthClass = 'max-w-md';
+      } else if (imgAspect < 1.05) {
+        maxWidthClass = 'max-w-xl';
+      } else if (state.layout === 'row' || imgAspect > 1.8) {
+        maxWidthClass = 'max-w-5xl';
+      }
+
+      board.className = `w-full ${maxWidthClass} mx-auto transition-all duration-300 ` +
+        (state.gapMode === 'seamless' ? 'mode-seamless' : 'mode-gapped');
+
+      // Если бесшовный режим и скруглённые углы, применяем скругление к внешнему контейнеру
+      const borderRadiusVal = state.corners === 'rounded' ? '14px' : '0px';
+      if (state.gapMode === 'seamless') {
+        board.style.borderRadius = borderRadiusVal;
+        board.style.overflow = 'hidden';
+        board.style.boxShadow = '0 10px 25px -5px rgba(15, 23, 42, 0.1)';
+      } else {
+        board.style.borderRadius = '0px';
+        board.style.overflow = 'visible';
+        board.style.boxShadow = 'none';
+      }
+
+      board.innerHTML = '';
+
+      // Пропорциональный размер фона для сетки cols × rows
+      const bgSizeX = cols * 100;
+      const bgSizeY = rows * 100;
+
+      // Пропорция одной ячейки: (natW / cols) / (natH / rows)
+      const cellAspectW = natW / cols;
+      const cellAspectH = natH / rows;
+
+      state.cards.forEach((card, currentIndex) => {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'puzzle-card-wrapper';
+        if (card.isFlipped) wrapper.classList.add('is-flipped');
+        if (card.status === 'correct') wrapper.classList.add('status-correct');
+        if (card.status === 'wrong') wrapper.classList.add('status-wrong');
+
+        // Каждая ячейка наследует пропорцию своего фрагмента исходной картинки
+        wrapper.style.aspectRatio = `${cellAspectW} / ${cellAspectH}`;
+        wrapper.style.minHeight = '56px';
+
+        wrapper.dataset.index = currentIndex;
+        wrapper.setAttribute('draggable', 'true');
+
+        // Координаты фрагмента на исходной цельной картинке (по correctIndex!)
+        const pieceCol = card.correctIndex % cols;
+        const pieceRow = Math.floor(card.correctIndex / cols);
+
+        const posX = cols > 1 ? (pieceCol / (cols - 1)) * 100 : 50;
+        const posY = rows > 1 ? (pieceRow / (rows - 1)) * 100 : 50;
+
+        const cardRadius = state.gapMode === 'seamless' ? '0px' : borderRadiusVal;
+
+        const inner = document.createElement('div');
+        inner.className = 'puzzle-card-inner';
+
+        // Лицевая сторона (текст шага)
+        const front = document.createElement('div');
+        front.className = 'card-face card-front';
+        front.style.borderRadius = cardRadius;
+
+        // Небольшой индикатор переворота в углу
+        const flipHint = document.createElement('span');
+        flipHint.className = 'absolute top-2 right-2.5 text-[10px] font-medium text-slate-300 select-none pointer-events-none';
+        flipHint.innerHTML = '↻';
+
+        const textEl = document.createElement('p');
+        textEl.className = 'text-xs sm:text-sm md:text-base font-medium text-slate-800 leading-snug break-words max-w-full';
+        textEl.textContent = card.text;
+
+        front.appendChild(flipHint);
+        front.appendChild(textEl);
+
+        // Обратная сторона (фрагмент пазла)
+        const back = document.createElement('div');
+        back.className = 'card-face card-back';
+        back.style.borderRadius = cardRadius;
+        back.style.backgroundImage = `url("${state.bgImage}")`;
+        back.style.backgroundSize = `${bgSizeX}% ${bgSizeY}%`;
+        back.style.backgroundPosition = `${posX}% ${posY}%`;
+
+        inner.appendChild(front);
+        inner.appendChild(back);
+        wrapper.appendChild(inner);
+
+        // Обработчики событий карточки (Клик для переворота, Mouse DnD, Touch DnD)
+        attachCardEvents(wrapper, currentIndex);
+
+        board.appendChild(wrapper);
+      });
+    }
+
+    /**
+     * Обмен двух карточек местами по их текущим индексам на поле
+     */
+    function swapCards(fromIndex, toIndex) {
+      if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= state.cards.length || toIndex >= state.cards.length) {
+        return;
+      }
+      // Сбрасываем подсветку проверки при перемещении
+      state.cards.forEach(c => c.status = null);
+      hideResultBanner();
+
+      const temp = state.cards[fromIndex];
+      state.cards[fromIndex] = state.cards[toIndex];
+      state.cards[toIndex] = temp;
+      renderBoard();
+    }
+
+    /**
+     * Переворот одной карточки по клику
+     */
+    function toggleCardFlip(index) {
+      state.cards[index].isFlipped = !state.cards[index].isFlipped;
+      state.allFlipped = state.cards.every(c => c.isFlipped);
+      updateFlipAllButtonLabel();
+
+      const wrapper = document.querySelector(`.puzzle-card-wrapper[data-index="${index}"]`);
+      if (wrapper) {
+        wrapper.classList.toggle('is-flipped', state.cards[index].isFlipped);
+      }
+    }
+
+    /**
+     * Переворот всех карточек одновременно
+     */
+    function toggleFlipAll() {
+      const targetState = !state.allFlipped;
+      state.allFlipped = targetState;
+      state.cards.forEach(c => c.isFlipped = targetState);
+      updateFlipAllButtonLabel();
+
+      document.querySelectorAll('.puzzle-card-wrapper').forEach(el => {
+        el.classList.toggle('is-flipped', targetState);
+      });
+    }
+
+    function updateFlipAllButtonLabel() {
+      const label = document.getElementById('flipAllBtnText');
+      label.textContent = state.allFlipped ? 'Показать текст' : 'Перевернуть все';
+    }
+
+    /**
+     * Проверка правильности порядка карточек
+     */
+    function checkOrder() {
+      let correctCount = 0;
+      state.cards.forEach((card, idx) => {
+        if (card.correctIndex === idx) {
+          card.status = 'correct';
+          correctCount++;
+        } else {
+          card.status = 'wrong';
+        }
+      });
+
+      renderBoard();
+
+      const total = state.cards.length;
+      if (correctCount === total) {
+        showResultBanner(
+          'success',
+          `Отлично! Все ${total} карточек стоят на своих местах. Нажмите «Перевернуть все», чтобы увидеть цельную картину!`
+        );
+      } else {
+        showResultBanner(
+          'error',
+          `Правильно расположено: ${correctCount} из ${total}. Попробуйте поменять местами карточки, выделенные красным.`
+        );
+      }
+    }
+
+    /**
+     * Управление информативным баннером результата (без alert)
+     */
+    function showResultBanner(type, message) {
+      const banner = document.getElementById('resultBanner');
+      const iconEl = document.getElementById('resultBannerIcon');
+      const textEl = document.getElementById('resultBannerText');
+
+      banner.classList.remove('hidden', 'bg-emerald-50', 'border-emerald-200', 'text-emerald-800', 'bg-rose-50', 'border-rose-200', 'text-rose-800');
+
+      if (type === 'success') {
+        banner.classList.add('bg-emerald-50', 'border-emerald-200', 'text-emerald-800');
+        iconEl.innerHTML = `<svg class="w-5 h-5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`;
+      } else {
+        banner.classList.add('bg-rose-50', 'border-rose-200', 'text-rose-800');
+        iconEl.innerHTML = `<svg class="w-5 h-5 text-rose-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>`;
+      }
+
+      textEl.textContent = message;
+    }
+
+    function hideResultBanner() {
+      document.getElementById('resultBanner').classList.add('hidden');
+    }
+
+    /**
+     * Подключение HTML5 Drag & Drop (мышь) и полноценных Touch-событий с плавающим превью
+     */
+    let draggedIndex = null;
+
+    function attachCardEvents(wrapper, index) {
+      // 1. Клик мышью для переворота (если не было перетаскивания)
+      wrapper.addEventListener('click', (e) => {
+        if (wrapper.dataset.justDragged === 'true') {
+          wrapper.dataset.justDragged = 'false';
+          return;
+        }
+        toggleCardFlip(index);
+      });
+
+      // 2. HTML5 Drag & Drop для мыши
+      wrapper.addEventListener('dragstart', (e) => {
+        draggedIndex = index;
+        wrapper.classList.add('is-dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', String(index));
+      });
+
+      wrapper.addEventListener('dragend', () => {
+        wrapper.classList.remove('is-dragging');
+        document.querySelectorAll('.drag-over-target').forEach(el => el.classList.remove('drag-over-target'));
+        draggedIndex = null;
+      });
+
+      wrapper.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (draggedIndex !== null && draggedIndex !== index) {
+          wrapper.classList.add('drag-over-target');
+        }
+      });
+
+      wrapper.addEventListener('dragleave', () => {
+        wrapper.classList.remove('drag-over-target');
+      });
+
+      wrapper.addEventListener('drop', (e) => {
+        e.preventDefault();
+        wrapper.classList.remove('drag-over-target');
+        const fromIdx = draggedIndex !== null ? draggedIndex : parseInt(e.dataTransfer.getData('text/plain'), 10);
+        if (!isNaN(fromIdx) && fromIdx !== index) {
+          swapCards(fromIdx, index);
+        }
+      });
+
+      // 3. Полноценные Touch-события для сенсорных экранов с плавающим превью
+      let touchStartX = 0;
+      let touchStartY = 0;
+      let isTouchDragging = false;
+      let ghostEl = null;
+      let currentHoverTarget = null;
+      let offsetX = 0;
+      let offsetY = 0;
+
+      wrapper.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) return;
+        const touch = e.touches[0];
+        touchStartX = touch.clientX;
+        touchStartY = touch.clientY;
+        isTouchDragging = false;
+
+        const rect = wrapper.getBoundingClientRect();
+        offsetX = touch.clientX - rect.left;
+        offsetY = touch.clientY - rect.top;
+      }, { passive: true });
+
+      wrapper.addEventListener('touchmove', (e) => {
+        if (e.touches.length !== 1) return;
+        const touch = e.touches[0];
+        const dx = touch.clientX - touchStartX;
+        const dy = touch.clientY - touchStartY;
+
+        // Порог начала перетаскивания 8px, чтобы отличать тап от свайпа
+        if (!isTouchDragging && Math.hypot(dx, dy) > 8) {
+          isTouchDragging = true;
+          wrapper.dataset.justDragged = 'true';
+          wrapper.classList.add('is-dragging');
+
+          // Создаём плавающий визуальный клон карточки
+          const rect = wrapper.getBoundingClientRect();
+          ghostEl = wrapper.cloneNode(true);
+          ghostEl.classList.remove('is-dragging');
+          ghostEl.classList.add('touch-drag-ghost');
+          ghostEl.style.width = `${rect.width}px`;
+          ghostEl.style.height = `${rect.height}px`;
+          ghostEl.style.left = `${rect.left}px`;
+          ghostEl.style.top = `${rect.top}px`;
+          document.body.appendChild(ghostEl);
+        }
+
+        if (isTouchDragging && ghostEl) {
+          e.preventDefault(); // Блокируем прокрутку страницы во время перетаскивания
+          ghostEl.style.left = `${touch.clientX - offsetX}px`;
+          ghostEl.style.top = `${touch.clientY - offsetY}px`;
+
+          // Определяем карточку под пальцем
+          ghostEl.style.display = 'none';
+          const elemBelow = document.elementFromPoint(touch.clientX, touch.clientY);
+          ghostEl.style.display = '';
+
+          const targetCard = elemBelow ? elemBelow.closest('.puzzle-card-wrapper') : null;
+          if (currentHoverTarget && currentHoverTarget !== targetCard) {
+            currentHoverTarget.classList.remove('drag-over-target');
+          }
+          if (targetCard && targetCard !== wrapper) {
+            targetCard.classList.add('drag-over-target');
+            currentHoverTarget = targetCard;
+          } else {
+            currentHoverTarget = null;
+          }
+        }
+      }, { passive: false });
+
+      wrapper.addEventListener('touchend', (e) => {
+        if (isTouchDragging) {
+          e.preventDefault();
+          if (ghostEl) {
+            ghostEl.remove();
+            ghostEl = null;
+          }
+          wrapper.classList.remove('is-dragging');
+          if (currentHoverTarget) {
+            currentHoverTarget.classList.remove('drag-over-target');
+            const targetIdx = parseInt(currentHoverTarget.dataset.index, 10);
+            if (!isNaN(targetIdx) && targetIdx !== index) {
+              swapCards(index, targetIdx);
+            }
+            currentHoverTarget = null;
+          }
+          isTouchDragging = false;
+          setTimeout(() => { wrapper.dataset.justDragged = 'false'; }, 50);
+        } else {
+          // Короткий тап по экрану — переворачиваем карточку
+          toggleCardFlip(index);
+        }
+      });
+    }
+
+    /* ==========================================================================
+       МОДАЛЬНОЕ ОКНО КОНСТРУКТОРА И НАСТРОЕК
+       ========================================================================== */
+
+    const settingsModal = document.getElementById('settingsModal');
+    const cardCountRange = document.getElementById('cardCountRange');
+    const cardCountValue = document.getElementById('cardCountValue');
+    const gridLayoutSelect = document.getElementById('gridLayoutSelect');
+    const taskTitleInput = document.getElementById('taskTitleInput');
+    const stepsInputsContainer = document.getElementById('stepsInputsContainer');
+    const previewBgImage = document.getElementById('previewBgImage');
+    const previewGridOverlay = document.getElementById('previewGridOverlay');
+    const gridPreviewBadge = document.getElementById('gridPreviewBadge');
+
+    // Локальное состояние формы конструктора до нажатия «Применить»
+    let draftConfig = {};
+
+    function openSettingsModal() {
+      // Копируем текущее состояние в черновик
+      draftConfig = {
+        title: state.title,
+        count: state.count,
+        layout: state.layout,
+        corners: state.corners,
+        gapMode: state.gapMode,
+        steps: [...state.steps],
+        bgImage: state.bgImage,
+        naturalWidth: state.naturalWidth || 800,
+        naturalHeight: state.naturalHeight || 600,
+        imageStatsText: state.bgImage === DEFAULT_SVG_BG
+          ? 'SVG-вектор (800×600 px)'
+          : `${state.naturalWidth || 800}×${state.naturalHeight || 600} px (~${Math.max(1, Math.round((state.bgImage.length * 3) / 4 / 1024))} КБ)`
+      };
+
+      syncModalUIWithDraft();
+      refreshSavedTasksDropdown();
+      hideModalToast();
+      document.getElementById('importPromptBanner').classList.add('hidden');
+      settingsModal.classList.remove('hidden');
+    }
+
+    function closeSettingsModal(applyChanges = true) {
+      if (applyChanges) {
+        // Сохраняем тексты из полей ввода перед применением
+        collectDraftStepsFromInputs();
+        draftConfig.title = taskTitleInput.value;
+
+        const structureChanged =
+          state.count !== draftConfig.count ||
+          state.layout !== draftConfig.layout ||
+          JSON.stringify(state.steps.slice(0, state.count)) !== JSON.stringify(draftConfig.steps.slice(0, state.count));
+
+        state.title = draftConfig.title;
+        state.count = draftConfig.count;
+        state.layout = draftConfig.layout;
+        state.corners = draftConfig.corners;
+        state.gapMode = draftConfig.gapMode;
+        state.steps = [...draftConfig.steps];
+        state.bgImage = draftConfig.bgImage;
+        state.naturalWidth = draftConfig.naturalWidth;
+        state.naturalHeight = draftConfig.naturalHeight;
+
+        hideResultBanner();
+
+        if (structureChanged) {
+          buildCardsFromState(true);
+        }
+        renderBoard();
+      }
+      settingsModal.classList.add('hidden');
+    }
+
+    function syncModalUIWithDraft() {
+      cardCountRange.value = draftConfig.count;
+      cardCountValue.textContent = draftConfig.count;
+      gridLayoutSelect.value = draftConfig.layout;
+      taskTitleInput.value = draftConfig.title;
+
+      // Переключатели углов
+      document.querySelectorAll('.corner-toggle-btn').forEach(btn => {
+        const isActive = btn.dataset.corner === draftConfig.corners;
+        btn.className = isActive
+          ? 'corner-toggle-btn py-1.5 px-2 text-xs font-semibold rounded-lg bg-white text-indigo-600 shadow-xs transition-all'
+          : 'corner-toggle-btn py-1.5 px-2 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+      });
+
+      // Переключатели стыковки
+      document.querySelectorAll('.gap-toggle-btn').forEach(btn => {
+        const isActive = btn.dataset.gap === draftConfig.gapMode;
+        btn.className = isActive
+          ? 'gap-toggle-btn py-1.5 px-2 text-xs font-semibold rounded-lg bg-white text-indigo-600 shadow-xs transition-all'
+          : 'gap-toggle-btn py-1.5 px-2 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+      });
+
+      renderStepInputs();
+      updateImageAndGridPreview();
+    }
+
+    function collectDraftStepsFromInputs() {
+      const inputs = stepsInputsContainer.querySelectorAll('input[data-step-idx]');
+      inputs.forEach(input => {
+        const idx = parseInt(input.dataset.stepIdx, 10);
+        draftConfig.steps[idx] = input.value;
+      });
+    }
+
+    function renderStepInputs() {
+      stepsInputsContainer.innerHTML = '';
+      for (let i = 0; i < draftConfig.count; i++) {
+        // Не подставляем дефолтный плейсхолдер как значение, если это стандартная заглушка
+        const rawVal = draftConfig.steps[i] || '';
+        const isDefaultPlaceholder = /^Шаг \d+ — введите текст в настройках$/.test(rawVal);
+
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-2.5';
+
+        const badge = document.createElement('span');
+        badge.className = 'w-7 h-7 flex-shrink-0 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold flex items-center justify-center';
+        badge.textContent = i + 1;
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.dataset.stepIdx = i;
+        input.value = isDefaultPlaceholder ? '' : rawVal;
+        input.placeholder = `Шаг ${i + 1} — введите текст в настройках`;
+        input.className = 'w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500';
+
+        input.addEventListener('input', (e) => {
+          draftConfig.steps[i] = e.target.value;
+        });
+
+        row.appendChild(badge);
+        row.appendChild(input);
+        stepsInputsContainer.appendChild(row);
+      }
+    }
+
+    function updateImageAndGridPreview() {
+      const previewWrapper = document.getElementById('previewImageWrapper');
+      const statsBadge = document.getElementById('imageStatsBadge');
+      const natW = draftConfig.naturalWidth || 800;
+      const natH = draftConfig.naturalHeight || 600;
+
+      previewBgImage.src = draftConfig.bgImage;
+      previewWrapper.style.aspectRatio = `${natW} / ${natH}`;
+
+      // Ограничиваем ширину вертикального превью, чтобы оно красиво помещалось в карточку
+      if (natW < natH) {
+        previewWrapper.style.width = 'auto';
+        previewWrapper.style.height = '240px';
+      } else {
+        previewWrapper.style.width = '100%';
+        previewWrapper.style.height = 'auto';
+      }
+
+      if (statsBadge) {
+        statsBadge.textContent = draftConfig.imageStatsText || `${natW}×${natH} px`;
+      }
+
+      const { cols, rows } = getGridDimensions(draftConfig.layout, draftConfig.count);
+
+      gridPreviewBadge.textContent = `${cols} × ${rows} (${draftConfig.count} карт.)`;
+      previewGridOverlay.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+      previewGridOverlay.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+      previewGridOverlay.innerHTML = '';
+
+      const totalCells = cols * rows;
+      for (let i = 0; i < totalCells; i++) {
+        const cell = document.createElement('div');
+        const isActiveCard = i < draftConfig.count;
+        cell.className = isActiveCard
+          ? 'border border-dashed border-white/90 bg-indigo-900/10 flex items-center justify-center text-white font-bold text-xs drop-shadow'
+          : 'border border-dashed border-white/50 bg-slate-900/45 flex items-center justify-center text-white/60 text-[10px]';
+        cell.textContent = isActiveCard ? (i + 1) : '—';
+        previewGridOverlay.appendChild(cell);
+      }
+    }
+
+    /* ==========================================================================
+       СИСТЕМА СОХРАНЕНИЯ (LocalStorage), ВШИТЫЕ ЗАДАНИЯ И ЭКСПОРТ / ИМПОРТ JSON
+       ========================================================================== */
+
+    function getLocalOnlyLibrary() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (err) {
+        // Безопасная обработка ограничений localStorage в песочнице iframe (например, Google Сайты)
+        console.warn('Доступ к localStorage ограничен окружением:', err);
+        return [];
+      }
+    }
+
+    /**
+     * Объединяет вшитые в HTML задания (EMBEDDED_PUZZLES) и пользовательские из localStorage
+     */
+    function getCombinedLibrary() {
+      const localItems = getLocalOnlyLibrary().map(item => ({ ...item, isEmbedded: false }));
+      const localIds = new Set(localItems.map(i => i.id));
+
+      const embeddedItems = (Array.isArray(EMBEDDED_PUZZLES) ? EMBEDDED_PUZZLES : [])
+        .map((item, idx) => ({
+          ...item,
+          id: item.id || `embedded_${idx + 1}`,
+          isEmbedded: true
+        }))
+        .filter(item => !localIds.has(item.id));
+
+      return [...embeddedItems, ...localItems];
+    }
+
+    function setSavedLibrary(list) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        return true;
+      } catch (err) {
+        showModalToast('error', 'Не удалось сохранить в память браузера (ограничение хранилища или большой размер).');
+        return false;
+      }
+    }
+
+    function refreshSavedTasksDropdown(selectedId = '') {
+      const select = document.getElementById('savedTasksSelect');
+      const library = getCombinedLibrary();
+      select.innerHTML = '<option value="">— Библиотека заданий (' + library.length + ') —</option>';
+
+      library.forEach(item => {
+        const opt = document.createElement('option');
+        opt.value = item.id;
+        const tag = item.isEmbedded ? 'Вшито • ' : (item.savedAt ? new Date(item.savedAt).toLocaleDateString('ru-RU') + ' • ' : '');
+        opt.textContent = `${item.title || 'Без названия'} (${tag}${item.count} карт.)`;
+        if (item.id === selectedId) opt.selected = true;
+        select.appendChild(opt);
+      });
+    }
+
+    function buildTaskPayloadFromDraft() {
+      collectDraftStepsFromInputs();
+      const cleanTitle = taskTitleInput.value.trim() || 'Задание без названия';
+      const stepsToSave = [];
+      for (let i = 0; i < draftConfig.count; i++) {
+        stepsToSave.push(draftConfig.steps[i] || '');
+      }
+      return {
+        version: 2,
+        app: 'PuzzleSorter',
+        title: cleanTitle,
+        count: draftConfig.count,
+        layout: draftConfig.layout,
+        corners: draftConfig.corners,
+        gapMode: draftConfig.gapMode,
+        naturalWidth: draftConfig.naturalWidth || 800,
+        naturalHeight: draftConfig.naturalHeight || 600,
+        steps: stepsToSave,
+        bgImage: draftConfig.bgImage
+      };
+    }
+
+    function saveCurrentDraftToLocalStorage() {
+      const payload = buildTaskPayloadFromDraft();
+      const library = getLocalOnlyLibrary();
+      const newId = 'task_' + Date.now();
+      const record = {
+        id: newId,
+        savedAt: new Date().toISOString(),
+        ...payload
+      };
+
+      library.unshift(record);
+      if (setSavedLibrary(library)) {
+        refreshSavedTasksDropdown(newId);
+        showModalToast('success', `Задание «${payload.title}» сохранено в библиотеку браузера.`);
+      }
+    }
+
+    async function loadSelectedTaskFromLocalStorage() {
+      const select = document.getElementById('savedTasksSelect');
+      const id = select.value;
+      if (!id) {
+        showModalToast('error', 'Выберите задание из выпадающего списка.');
+        return;
+      }
+      const library = getCombinedLibrary();
+      const found = library.find(item => item.id === id);
+      if (!found) {
+        showModalToast('error', 'Выбранное задание не найдено.');
+        return;
+      }
+
+      await applyTaskDataToDraft(found);
+      showModalToast('success', `Задание «${found.title}» загружено в редактор. Нажмите «Применить и закрыть».`);
+    }
+
+    function deleteSelectedTaskFromLocalStorage() {
+      const select = document.getElementById('savedTasksSelect');
+      const id = select.value;
+      if (!id) {
+        showModalToast('error', 'Выберите задание для удаления.');
+        return;
+      }
+      const combined = getCombinedLibrary();
+      const target = combined.find(item => item.id === id);
+      if (target && target.isEmbedded) {
+        showModalToast('error', 'Это задание вшито в код HTML-файла. Удалите его из массива EMBEDDED_PUZZLES в коде.');
+        return;
+      }
+
+      const library = getLocalOnlyLibrary().filter(item => item.id !== id);
+      if (setSavedLibrary(library)) {
+        refreshSavedTasksDropdown();
+        showModalToast('success', 'Задание удалено из библиотеки браузера.');
+      }
+    }
+
+    async function applyTaskDataToDraft(data) {
+      const validBg = (typeof data.bgImage === 'string' && data.bgImage.startsWith('data:image/'))
+        ? data.bgImage
+        : DEFAULT_SVG_BG;
+
+      let natW = parseInt(data.naturalWidth, 10);
+      let natH = parseInt(data.naturalHeight, 10);
+
+      // Если в старом JSON или вшитом задании не были указаны размеры — определяем их автоматически
+      if (!natW || !natH) {
+        const dims = await detectImageDimensions(validBg);
+        natW = dims.width;
+        natH = dims.height;
+      }
+
+      const sizeKB = validBg === DEFAULT_SVG_BG
+        ? 0
+        : Math.max(1, Math.round((validBg.length * 3) / 4 / 1024));
+
+      draftConfig = {
+        title: data.title || 'Восстановите правильную последовательность шагов',
+        count: Math.min(9, Math.max(2, parseInt(data.count, 10) || 4)),
+        layout: ['2x2', '3x2', '3x3', 'row', 'col'].includes(data.layout) ? data.layout : '2x2',
+        corners: data.corners === 'sharp' ? 'sharp' : 'rounded',
+        gapMode: data.gapMode === 'seamless' ? 'seamless' : 'gapped',
+        steps: Array.isArray(data.steps) ? [...data.steps] : [],
+        bgImage: validBg,
+        naturalWidth: natW,
+        naturalHeight: natH,
+        imageStatsText: validBg === DEFAULT_SVG_BG
+          ? 'SVG-вектор (800×600 px)'
+          : `${natW}×${natH} px (~${sizeKB} КБ)`
+      };
+      syncModalUIWithDraft();
+    }
+
+    /**
+     * Копирование готового JS-объекта текущего задания в буфер обмена для вставки в EMBEDDED_PUZZLES
+     */
+    function copyEmbeddedCodeToClipboard() {
+      const payload = buildTaskPayloadFromDraft();
+      const embeddedObj = {
+        id: 'embedded_' + Date.now(),
+        title: payload.title,
+        count: payload.count,
+        layout: payload.layout,
+        corners: payload.corners,
+        gapMode: payload.gapMode,
+        naturalWidth: payload.naturalWidth,
+        naturalHeight: payload.naturalHeight,
+        steps: payload.steps,
+        bgImage: payload.bgImage
+      };
+
+      const codeSnippet = JSON.stringify(embeddedObj, null, 2) + ',';
+
+      const fallbackCopy = (text) => {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          document.execCommand('copy');
+          showModalToast('success', 'Код задания скопирован! Вставьте его внутрь массива EMBEDDED_PUZZLES в начале скрипта.');
+        } catch (err) {
+          showModalToast('error', 'Не удалось скопировать автоматически. Используйте «Экспорт JSON».');
+        }
+        document.body.removeChild(textarea);
+      };
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(codeSnippet)
+          .then(() => {
+            showModalToast('success', 'Код задания скопирован! Вставьте его внутрь массива EMBEDDED_PUZZLES в начале скрипта.');
+          })
+          .catch(() => fallbackCopy(codeSnippet));
+      } else {
+        fallbackCopy(codeSnippet);
+      }
+    }
+
+    /**
+     * Экспорт задания в .json файл
+     */
+    function exportTaskToJson() {
+      const payload = buildTaskPayloadFromDraft();
+      const jsonStr = JSON.stringify(payload, null, 2);
+      const blob = new Blob([jsonStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+
+      const safeFileName = payload.title
+        .toLowerCase()
+        .replace(/[^a-zа-яё0-9]+/gi, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 40) || 'puzzle_task';
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeFileName}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      showModalToast('success', 'Файл задания (.json) успешно сформирован и скачан.');
+    }
+
+    /**
+     * Импорт и валидация .json файла
+     */
+    function handleJsonFileImport(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          // Валидация структуры файла
+          if (
+            typeof parsed !== 'object' ||
+            parsed === null ||
+            !Array.isArray(parsed.steps) ||
+            typeof parsed.count !== 'number' ||
+            parsed.count < 2 ||
+            parsed.count > 9
+          ) {
+            throw new Error('Некорректный формат файла задания.');
+          }
+
+          await applyTaskDataToDraft(parsed);
+          // Сразу применяем задание к игровому полю в фоне
+          state.title = draftConfig.title;
+          state.count = draftConfig.count;
+          state.layout = draftConfig.layout;
+          state.corners = draftConfig.corners;
+          state.gapMode = draftConfig.gapMode;
+          state.steps = [...draftConfig.steps];
+          state.bgImage = draftConfig.bgImage;
+          state.naturalWidth = draftConfig.naturalWidth;
+          state.naturalHeight = draftConfig.naturalHeight;
+          buildCardsFromState(true);
+          renderBoard();
+
+          // Показываем баннер с предложением сохранить в библиотеку браузера
+          document.getElementById('importPromptBanner').classList.remove('hidden');
+          showModalToast('success', `Импортировано задание «${draftConfig.title}».`);
+        } catch (err) {
+          showModalToast('error', 'Ошибка чтения JSON: убедитесь, что выбран корректный файл тренажёра.');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function showModalToast(type, message) {
+      const toast = document.getElementById('modalToast');
+      const text = document.getElementById('modalToastText');
+      toast.classList.remove('hidden', 'bg-emerald-50', 'border-emerald-200', 'text-emerald-800', 'bg-rose-50', 'border-rose-200', 'text-rose-800');
+      if (type === 'success') {
+        toast.classList.add('bg-emerald-50', 'border-emerald-200', 'text-emerald-800');
+      } else {
+        toast.classList.add('bg-rose-50', 'border-rose-200', 'text-rose-800');
+      }
+      text.textContent = message;
+    }
+
+    function hideModalToast() {
+      const toast = document.getElementById('modalToast');
+      if (toast) toast.classList.add('hidden');
+    }
+
+    /**
+     * Формирование массива карточек из текущего состояния state
+     */
+    function buildCardsFromState(shouldShuffle = true) {
+      const items = [];
+      for (let i = 0; i < state.count; i++) {
+        const rawText = (state.steps[i] || '').trim();
+        items.push({
+          correctIndex: i,
+          text: rawText || `Шаг ${i + 1} — введите текст в настройках`,
+          isFlipped: false,
+          status: null
+        });
+      }
+      state.allFlipped = false;
+      updateFlipAllButtonLabel();
+      state.cards = shouldShuffle ? shuffleArray(items) : items;
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      // Если в HTML вшито хотя бы одно задание в EMBEDDED_PUZZLES — загружаем первое по умолчанию
+      if (Array.isArray(EMBEDDED_PUZZLES) && EMBEDDED_PUZZLES.length > 0) {
+        const firstEmbedded = EMBEDDED_PUZZLES[0];
+        const validBg = (typeof firstEmbedded.bgImage === 'string' && firstEmbedded.bgImage.startsWith('data:image/'))
+          ? firstEmbedded.bgImage
+          : DEFAULT_SVG_BG;
+        let natW = parseInt(firstEmbedded.naturalWidth, 10);
+        let natH = parseInt(firstEmbedded.naturalHeight, 10);
+        if (!natW || !natH) {
+          const dims = await detectImageDimensions(validBg);
+          natW = dims.width;
+          natH = dims.height;
+        }
+        state.title = firstEmbedded.title || state.title;
+        state.count = Math.min(9, Math.max(2, parseInt(firstEmbedded.count, 10) || 4));
+        state.layout = ['2x2', '3x2', '3x3', 'row', 'col'].includes(firstEmbedded.layout) ? firstEmbedded.layout : '2x2';
+        state.corners = firstEmbedded.corners === 'sharp' ? 'sharp' : 'rounded';
+        state.gapMode = firstEmbedded.gapMode === 'seamless' ? 'seamless' : 'gapped';
+        state.steps = Array.isArray(firstEmbedded.steps) ? [...firstEmbedded.steps] : state.steps;
+        state.bgImage = validBg;
+        state.naturalWidth = natW;
+        state.naturalHeight = natH;
+      }
+
+      // Первичная генерация игрового поля
+      buildCardsFromState(true);
+      renderBoard();
+
+      // Кнопки управления на главном экране
+      document.getElementById('shuffleBtn').addEventListener('click', () => {
+        hideResultBanner();
+        state.cards.forEach(c => c.status = null);
+        state.cards = shuffleArray(state.cards);
+        renderBoard();
+      });
+
+      document.getElementById('flipAllBtn').addEventListener('click', toggleFlipAll);
+      document.getElementById('checkOrderBtn').addEventListener('click', checkOrder);
+      document.getElementById('closeBannerBtn').addEventListener('click', hideResultBanner);
+
+      // Открытие и закрытие модального окна
+      document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
+      document.getElementById('applyAndCloseBtn').addEventListener('click', () => closeSettingsModal(true));
+      document.getElementById('closeModalXBtn').addEventListener('click', () => closeSettingsModal(true));
+
+      // Закрытие по клику на затемнённый фон
+      settingsModal.addEventListener('click', (e) => {
+        if (e.target === settingsModal) {
+          closeSettingsModal(true);
+        }
+      });
+
+      // Закрытие по клавише Esc
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !settingsModal.classList.contains('hidden')) {
+          closeSettingsModal(true);
+        }
+      });
+
+      // Ползунок количества карточек (2–9)
+      cardCountRange.addEventListener('input', (e) => {
+        collectDraftStepsFromInputs();
+        const newCount = parseInt(e.target.value, 10);
+        draftConfig.count = newCount;
+        cardCountValue.textContent = newCount;
+
+        // Автоподбор оптимальной сетки при изменении числа карточек, если текущая слишком мала
+        if (draftConfig.layout === '2x2' && newCount > 4) {
+          draftConfig.layout = newCount <= 6 ? '3x2' : '3x3';
+          gridLayoutSelect.value = draftConfig.layout;
+        } else if (draftConfig.layout === '3x2' && newCount > 6) {
+          draftConfig.layout = '3x3';
+          gridLayoutSelect.value = draftConfig.layout;
+        }
+
+        renderStepInputs();
+        updateImageAndGridPreview();
+      });
+
+      // Выбор сетки раскладки
+      gridLayoutSelect.addEventListener('change', (e) => {
+        draftConfig.layout = e.target.value;
+        updateImageAndGridPreview();
+      });
+
+      // Переключатели формы углов
+      document.querySelectorAll('.corner-toggle-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          draftConfig.corners = btn.dataset.corner;
+          syncModalUIWithDraft();
+        });
+      });
+
+      // Переключатели стыковки карточек
+      document.querySelectorAll('.gap-toggle-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          draftConfig.gapMode = btn.dataset.gap;
+          syncModalUIWithDraft();
+        });
+      });
+
+      // Очистка текстов шагов в конструкторе
+      document.getElementById('clearStepsBtn').addEventListener('click', () => {
+        for (let i = 0; i < draftConfig.count; i++) {
+          draftConfig.steps[i] = '';
+        }
+        renderStepInputs();
+      });
+
+      // Загрузка собственной фоновой картинки с автоматическим сжатием и сохранением пропорций
+      document.getElementById('bgImageFileInput').addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          const optimized = await optimizeUploadedImage(file, 1400, 0.82);
+          draftConfig.bgImage = optimized.dataUrl;
+          draftConfig.naturalWidth = optimized.width;
+          draftConfig.naturalHeight = optimized.height;
+          draftConfig.imageStatsText = `${optimized.width}×${optimized.height} px • ${optimized.format} (~${optimized.sizeKB} КБ)`;
+          updateImageAndGridPreview();
+          showModalToast('success', `Изображение оптимизировано (${optimized.width}×${optimized.height} px, ~${optimized.sizeKB} КБ) и привязано к заданию.`);
+        } catch (err) {
+          showModalToast('error', err.message || 'Не удалось обработать изображение.');
+        }
+        e.target.value = '';
+      });
+
+      // Выбор нейтральной SVG-заглушки
+      document.getElementById('useDefaultSvgBtn').addEventListener('click', () => {
+        draftConfig.bgImage = DEFAULT_SVG_BG;
+        draftConfig.naturalWidth = 800;
+        draftConfig.naturalHeight = 600;
+        draftConfig.imageStatsText = 'SVG-вектор (800×600 px)';
+        updateImageAndGridPreview();
+        showModalToast('success', 'Установлена стандартная SVG-иллюстрация.');
+      });
+
+      // Копирование JS-кода для вшивания в EMBEDDED_PUZZLES
+      document.getElementById('copyEmbeddedCodeBtn').addEventListener('click', copyEmbeddedCodeToClipboard);
+
+      // Локальная библиотека (localStorage)
+      document.getElementById('saveTaskLocalBtn').addEventListener('click', saveCurrentDraftToLocalStorage);
+      document.getElementById('loadTaskLocalBtn').addEventListener('click', loadSelectedTaskFromLocalStorage);
+      document.getElementById('deleteTaskLocalBtn').addEventListener('click', deleteSelectedTaskFromLocalStorage);
+
+      // Экспорт / Импорт JSON
+      document.getElementById('exportJsonBtn').addEventListener('click', exportTaskToJson);
+      document.getElementById('importJsonInput').addEventListener('change', (e) => {
+        handleJsonFileImport(e.target.files[0]);
+        e.target.value = '';
+      });
+
+      // Кнопки баннера сохранения импортированного файла
+      document.getElementById('confirmSaveImportedBtn').addEventListener('click', () => {
+        saveCurrentDraftToLocalStorage();
+        document.getElementById('importPromptBanner').classList.add('hidden');
+      });
+      document.getElementById('dismissImportPromptBtn').addEventListener('click', () => {
+        document.getElementById('importPromptBanner').classList.add('hidden');
+      });
+    });
+  </script>
+</body>
+</html>
